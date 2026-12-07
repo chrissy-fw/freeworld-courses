@@ -17041,4 +17041,77 @@ function tvCardHTML(v,cls){
   setTimeout(go,80);
 })();
 </script>
+<script>
+/* ===== FreeWorld time log: sends minutes spent per course to Chrissy's Google Sheet =====
+   Only time is sent (name/code, course, seconds, date). Answers inside the lessons are never sent. */
+(function(){
+  var FORM='https://docs.google.com/forms/d/e/1FAIpQLSc5s1h065EmOs3yXmjWF0lhbRWpNEd0NA37z_awYNJpuylLTw/formResponse';
+  var F={name:'entry.1103202752',dev:'entry.940371981',page:'entry.693866840',cid:'entry.708770360',
+         title:'entry.1268800427',add:'entry.830661007',total:'entry.296417700',date:'entry.384126710'};
+  var K_NAME='fw-learner-name', K_DEV='fw-learner-dev', K_SENT='fw-reported-v1', MIN_SEND=15;
+  function ls(){ try{ return window.localStorage; }catch(e){ return null; } }
+  function get(k){ var l=ls(); try{ return l?l.getItem(k):null; }catch(e){ return null; } }
+  function set(k,v){ var l=ls(); try{ if(l) l.setItem(k,v); }catch(e){} }
+  function page(){ var p=(location.pathname.split('/').pop()||'').replace('.html',''); return p||'index'; }
+  function dev(){ var d=get(K_DEV); if(!d){ d='d'+Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4); set(K_DEV,d); } return d; }
+  function today(){ var d=new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+
+  function totals(){
+    var t={}; try{ var H=(typeof hrsLoad==='function')?hrsLoad():null; if(!H||!H.days) return t;
+      Object.keys(H.days).forEach(function(k){ var day=H.days[k]; Object.keys(day).forEach(function(id){ t[id]=(t[id]||0)+(day[id]||0); }); });
+    }catch(e){} return t;
+  }
+  function title(id){ try{ if(typeof hrsTitle==='function') return hrsTitle(id); }catch(e){} return id; }
+
+  function send(row){
+    var b=new URLSearchParams(); Object.keys(row).forEach(function(k){ b.append(F[k],String(row[k])); });
+    try{ if(navigator.sendBeacon&&navigator.sendBeacon(FORM,b)) return; }catch(e){}
+    try{ fetch(FORM,{method:'POST',mode:'no-cors',keepalive:true,body:b}); }catch(e){}
+  }
+  function report(force){
+    var name=get(K_NAME); if(!name) return;
+    var t=totals(), sent={}; try{ sent=JSON.parse(get(K_SENT)||'{}')||{}; }catch(e){}
+    var changed=false;
+    Object.keys(t).forEach(function(id){
+      var add=t[id]-(sent[id]||0);
+      if(add>=MIN_SEND||(force&&add>0)){
+        send({name:name,dev:dev(),page:page(),cid:id,title:title(id),add:add,total:t[id],date:today()});
+        sent[id]=t[id]; changed=true;
+      }
+    });
+    if(changed) set(K_SENT,JSON.stringify(sent));
+  }
+
+  /* ---------- name screen ---------- */
+  function ask(){
+    if(get(K_NAME)) return;
+    try{ if(sessionStorage.getItem('fw-learner-skip')) return; }catch(e){}
+    var o=document.createElement('div'); o.id='fw-name-ovl';
+    o.setAttribute('style','position:fixed;inset:0;z-index:2147483000;background:rgba(6,20,23,.72);display:flex;align-items:center;justify-content:center;padding:18px;font-family:Outfit,-apple-system,Segoe UI,Roboto,Arial,sans-serif');
+    o.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="fw-nt" style="background:#fff;color:#0B1F24;max-width:420px;width:100%;border-radius:22px;padding:22px 20px;box-shadow:0 20px 60px rgba(0,0,0,.35)">'
+      +'<div id="fw-nt" style="font-size:21px;font-weight:800;line-height:1.2;margin-bottom:8px">Before you start</div>'
+      +'<p style="margin:0 0 14px;font-size:15.5px;line-height:1.5;color:#33494C">Type your <b>first and last name</b> so FreeWorld can count the time you spend on these lessons. We can use it to write you a letter about your hours.</p>'
+      +'<p style="margin:0 0 14px;font-size:14px;line-height:1.45;color:#5B6E70">We only see how much time you spend, not your answers.</p>'
+      +'<label for="fw-nm" style="display:block;font-size:13px;font-weight:700;color:#5B6E70;margin-bottom:6px">Your name</label>'
+      +'<input id="fw-nm" type="text" autocomplete="name" placeholder="First and last name" style="width:100%;box-sizing:border-box;font-size:17px;padding:13px 14px;border:2px solid #DCE6E4;border-radius:14px;outline:none">'
+      +'<div id="fw-err" style="display:none;color:#B3261E;font-size:13.5px;margin-top:6px">Please type your first and last name.</div>'
+      +'<button id="fw-go" type="button" style="margin-top:14px;width:100%;font-size:17px;font-weight:800;padding:14px;border:0;border-radius:14px;background:#055E6B;color:#fff;cursor:pointer">Continue</button>'
+      +'<button id="fw-skip" type="button" style="margin-top:8px;width:100%;font-size:14.5px;padding:10px;border:0;background:none;color:#5B6E70;text-decoration:underline;cursor:pointer">Skip (my time won\'t be counted)</button></div>';
+    document.body.appendChild(o);
+    var inp=o.querySelector('#fw-nm');
+    function go(){ var v=(inp.value||'').replace(/\s+/g,' ').trim();
+      if(v.length<3||v.indexOf(' ')<0){ o.querySelector('#fw-err').style.display='block'; inp.focus(); return; }
+      set(K_NAME,v.slice(0,80)); o.remove(); report(true); }
+    o.querySelector('#fw-go').addEventListener('click',go);
+    inp.addEventListener('keydown',function(e){ if(e.key==='Enter') go(); });
+    o.querySelector('#fw-skip').addEventListener('click',function(){ try{ sessionStorage.setItem('fw-learner-skip','1'); }catch(e){} o.remove(); });
+    setTimeout(function(){ try{ inp.focus(); }catch(e){} },100);
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',ask); else ask();
+
+  setInterval(function(){ report(false); },60000);
+  document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='hidden') report(true); });
+  window.addEventListener('pagehide',function(){ report(true); });
+})();
+</script>
 </body></html>
